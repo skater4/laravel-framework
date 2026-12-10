@@ -4,10 +4,12 @@ namespace Illuminate\Tests\Integration\Cache;
 
 use Illuminate\Cache\Events\KeyWritten;
 use Illuminate\Cache\Repository;
+use Illuminate\Cache\StorageStore;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Tests\Cache\Fixtures\ArrayFilesystem;
 use Orchestra\Testbench\Attributes\WithMigration;
 use Orchestra\Testbench\TestCase;
 
@@ -397,6 +399,25 @@ class RepositoryTest extends TestCase
         $this->assertSame('posts-refreshed', $posts->get('profile'));
 
         $usersLock->release();
+    }
+
+    public function testFlexibleRefreshesStaleValueWhenStoreDoesNotSupportLocks(): void
+    {
+        $this->freezeTime();
+
+        $cache = new Repository(new StorageStore(new ArrayFilesystem, 'cache'));
+
+        $cache->flexible('foo', [10, 20], fn () => 'original');
+
+        // Advance past the "fresh" TTL so the entry is stale...
+        $this->travel(11)->seconds();
+
+        $this->assertSame('original', $cache->flexible('foo', [10, 20], fn () => 'refreshed'));
+        $this->assertCount(1, defer());
+
+        defer()->invoke();
+
+        $this->assertSame('refreshed', $cache->get('foo'));
     }
 }
 
